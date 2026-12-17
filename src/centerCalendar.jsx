@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CalendarDays, RefreshCw } from "lucide-react";
+import { createPortal } from "react-dom";
+import { CalendarDays, RefreshCw, X } from "lucide-react";
 import { centerCalendarRequest, getCalendarAuthStatus, subscribeCalendarAuth, prepareCalendarAccess, requestCalendarAccess } from "./googleCalendarSession.mjs";
 import { CENTER_CALENDAR_ID, centerEventPending, centerRemoteEvent, isHiddenCenterEvent, mergeCenterCalendar, nextCenterWrite, resolveCenterConflict, writeNextCenterEvent } from "./centerCalendarDomain.mjs";
 
@@ -160,4 +161,74 @@ export function CenterCalendarPanel({ ui, connection }) {
     </div>)}
     <div className="flex items-center justify-between" style={{ marginTop: 8 }}><a href={`https://calendar.google.com/calendar/u/0/r?cid=${encodeURIComponent(CENTER_CALENDAR_ID)}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 10.5, color: C.navy }}>구글 센터 캘린더 열기</a>{config.enabled && <button type="button" onClick={connection.stop} style={{ background: "none", border: 0, color: C.faint, cursor: "pointer", fontSize: 10.5, minHeight: 30 }}>동기화 중지</button>}</div>
   </Card>;
+}
+
+/* 머리말의 캘린더 단추 — 센터 일정 동기화 상태를 보여 주고 설정을 엽니다. */
+export function CenterCalendarButton({ ui, connection }) {
+  const { C, FONT, useDismiss } = ui;
+  const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
+  const dialog = useRef(null);
+  const titleId = React.useId();
+  const statusId = React.useId();
+  const dialogId = React.useId();
+  const dismiss = useDismiss(() => setOpen(false), open);
+
+  const enabled = !!connection?.config?.enabled;
+  const busy = connection?.state === "syncing";
+  const failed = !!(connection?.error || connection?.needsPermission
+    || connection?.pendingRows?.some((event) => ["error", "conflict"].includes(event.centerSync?.state)));
+  const status = busy ? "센터 일정 동기화 중" : failed ? "센터 캘린더 연결 확인 필요"
+    : enabled ? "센터 캘린더 연결됨" : "센터 캘린더 연결 안 됨";
+  const color = busy ? C.navy : failed ? C.seal : enabled ? C.green : C.faint;
+  const background = busy ? C.navySoft : failed ? C.sealSoft : enabled ? C.greenSoft : "#F1F3F0";
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const before = document.activeElement;
+    dialog.current?.querySelector("button")?.focus();
+    return () => { if (before?.isConnected) before.focus?.(); else trigger.current?.focus(); };
+  }, [open]);
+
+  return <>
+    <button ref={trigger} type="button" aria-label="센터 캘린더 설정" aria-describedby={statusId}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined}
+      title={`센터 캘린더 · ${status}`} onClick={() => setOpen(true)}
+      className="wb-btn inline-flex items-center justify-center rounded-full shrink-0"
+      style={{ position: "relative", width: 36, height: 36, background, color, border: "none", cursor: "pointer" }}>
+      {busy ? <RefreshCw size={16} strokeWidth={2.2} className="wb-spin" aria-hidden="true" />
+            : <CalendarDays size={16} strokeWidth={2.2} aria-hidden="true" />}
+      {!busy && (enabled || failed) && <span aria-hidden="true" style={{ position: "absolute", right: 6, bottom: 6,
+        width: 6, height: 6, borderRadius: "50%", background: color, boxShadow: `0 0 0 2px ${background}` }} />}
+    </button>
+    <span id={statusId} className="sr-only">{status}</span>
+    {open && createPortal(
+      <div className="fixed inset-0 flex items-center justify-center wb-fade"
+        style={{ zIndex: 80, background: "rgba(26,33,30,0.4)", padding: 12 }} {...dismiss}>
+        <div ref={dialog} id={dialogId} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+          className="w-full rounded-2xl wb-sheet"
+          style={{ maxWidth: 480, maxHeight: "85dvh", overflowY: "auto", overscrollBehavior: "contain",
+            background: C.bg, color: C.ink, fontFamily: FONT, padding: 14, boxShadow: "0 14px 50px rgba(26,33,30,0.18)" }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
+            if (e.key !== "Tab") return;
+            const nodes = [...dialog.current.querySelectorAll("button, input, select, textarea, a[href], summary, [tabindex]:not([tabindex='-1'])")]
+              .filter((node) => !node.disabled && node.getClientRects().length && node.tabIndex >= 0);
+            const first = nodes[0], last = nodes[nodes.length - 1];
+            if (!first) { e.preventDefault(); dialog.current.focus(); }
+            else if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          }}>
+          <div className="flex items-center justify-between" style={{ marginBottom: 10 }}>
+            <span id={titleId} style={{ fontSize: 15, fontWeight: 750 }}>센터 캘린더 설정</span>
+            <button type="button" aria-label="센터 캘린더 설정 닫기" onClick={() => setOpen(false)}
+              className="wb-btn inline-flex items-center justify-center rounded-full"
+              style={{ width: 34, height: 34, background: "transparent", color: C.muted, border: "none", cursor: "pointer" }}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <CenterCalendarPanel ui={ui} connection={connection} />
+        </div>
+      </div>, document.body)}
+  </>;
 }

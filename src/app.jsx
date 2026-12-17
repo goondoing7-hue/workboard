@@ -1,16 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import CounselBoard from "./counseling.jsx";
-import WorkboardPerformanceLink from "./workboardPerformanceLink.jsx";
-import { PERFORMANCE_HOME } from "./performanceDeployment.mjs";
-import CounselScheduleCard from "./CounselScheduleCard.jsx";
-import { counselingPresentation } from "./counselingPresentation.mjs";
 import { calendarEventsOnDay, isAllDaySpan, layoutAllDayEvents } from "./scheduleLayout.mjs";
-import { useGoogleCalendar, GoogleCalendarButton, GoogleReservationEditor } from "./googleCalendar.jsx";
-import { useCenterCalendar } from "./centerCalendar.jsx";
+import { useCenterCalendar, CenterCalendarButton } from "./centerCalendar.jsx";
 import { prepareCenterEvent, deleteCenterEvent, isHiddenCenterEvent } from "./centerCalendarDomain.mjs";
-import { externalReservation } from "./googleCalendarDomain.mjs";
-import { mergeReservation, reservationStatus, reservationScheduleChanged, sessionNumber, validateReservation } from "./counselingDomain.mjs";
 import { documentScheduleOf, documentScheduleError, patchDocumentSchedule, toggleDocument, formatDocumentTime } from "./documentSchedule.mjs";
 import {
   Plus, Check, ChevronRight, ChevronLeft, Trash2, Inbox, Send,
@@ -281,7 +273,7 @@ const VIEW_KEY = "workboard:view";
 const lastView = () => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch (e) { return {}; } };
 const saveView = (v) => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch (e) {} };
 
-const APP_VERSION = "2026.11.18";
+const APP_VERSION = "2026.12.17";
 /* ============================================================
    잠금 — 비밀번호로 내용 자체를 잠급니다.
    화면만 가리는 게 아니라 저장되는 내용이 암호문이 됩니다.
@@ -1518,14 +1510,7 @@ function HomeView({ data, rows, events, onDone, onEditTodo, onOpenSub, onOpenPro
       pName: i >= 0 ? data.projects[i].name : "센터 일정",
       pColor: i >= 0 ? colorOf(data.projects[i], i) : CENTER_COLOR };
   });
-  const counselRows = (data.resv || []).filter((r) => reservationStatus(r) === "scheduled").map((r) => {
-    const c = (data.clients || []).find((x) => x.id === r.clientId);
-    const display = counselingPresentation(r, c);
-    return { id: r.id, kind: "counsel", text: display.title, remote: display.remote, session: c ? sessionNumber(r, data.resv) : null,
-      due: r.date, dueTime: r.start || "", dueEnd: r.end || "", place: display.place, pid: "", sName: "", endDate: r.endDate, allDay: r.allDay,
-      pName: "상담", pColor: COUNSEL_COLOR };
-  });
-  const merged = [...rows.map((r) => ({ ...r, kind: "todo" })), ...planRows, ...counselRows];
+  const merged = [...rows.map((r) => ({ ...r, kind: "todo" })), ...planRows];
 
   const agenda = (() => {
     const out = [];
@@ -1534,7 +1519,7 @@ function HomeView({ data, rows, events, onDone, onEditTodo, onOpenSub, onOpenPro
       d.setDate(d.getDate() + k);
       d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
       const iso = d.toISOString().slice(0, 10);
-      const items = merged.filter((r) => (r.due === iso || ((r.kind === "event" || r.kind === "counsel") && r.due < iso && r.endDate && (iso < r.endDate || (iso === r.endDate && !r.allDay && r.dueEnd && r.dueEnd !== "00:00")))) && !(k === 0 && r.due === iso && !(r.endDate > iso) && isPast(r)))
+      const items = merged.filter((r) => (r.due === iso || (r.kind === "event" && r.due < iso && r.endDate && (iso < r.endDate || (iso === r.endDate && !r.allDay && r.dueEnd && r.dueEnd !== "00:00")))) && !(k === 0 && r.due === iso && !(r.endDate > iso) && isPast(r)))
         .sort((a, b) => (a.dueTime || "99:99").localeCompare(b.dueTime || "99:99"));
       if (!items.length) continue;
       const wd = ["일", "월", "화", "수", "목", "금", "토"][new Date(iso + "T00:00:00").getDay()];
@@ -1694,9 +1679,8 @@ function HomeView({ data, rows, events, onDone, onEditTodo, onOpenSub, onOpenPro
             </div>
             {g.items.map((r) => {
               const ev = r.kind === "event";
-              const cs = r.kind === "counsel";
               return (
-                <button key={`${r.kind}:${r.id}`} data-agenda-kind={r.kind} onClick={() => (cs ? onGo("counsel") : ev ? onGo("plan") : onOpenSub(r.pid, r.sid))}
+                <button key={`${r.kind}:${r.id}`} data-agenda-kind={r.kind} onClick={() => (ev ? onGo("plan") : onOpenSub(r.pid, r.sid))}
                   className="wb-btn w-full flex items-start gap-2 text-left"
                   style={{ background: "none", border: "none",
                     borderTop: "1px solid " + C.rule, borderRadius: 0,
@@ -1708,16 +1692,15 @@ function HomeView({ data, rows, events, onDone, onEditTodo, onOpenSub, onOpenPro
                   <span className="flex-1 min-w-0">
                     <span className="flex items-start gap-1.5">
                       <span className="shrink-0 rounded" style={{ fontSize: 8.5, fontWeight: 800, padding: "1px 4px",
-                        background: cs ? COUNSEL_SOFT : ev && !r.pid ? CENTER_SOFT : ev ? "rgba(36,72,107,0.12)" : "rgba(26,33,30,0.07)",
-                        color: cs ? COUNSEL_COLOR : ev && !r.pid ? CENTER_COLOR : C.muted }}>
-                        {cs ? "상담" : ev ? "일정" : "업무"}
+                        background: ev && !r.pid ? CENTER_SOFT : ev ? "rgba(36,72,107,0.12)" : "rgba(26,33,30,0.07)",
+                        color: ev && !r.pid ? CENTER_COLOR : C.muted }}>
+                        {ev ? "일정" : "업무"}
                       </span>
                       <span style={{ fontSize: 12.5, color: C.ink, fontWeight: 700, lineHeight: 1.5,
                         display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{r.text}</span>
                     </span>
                     <span className="block truncate" style={{ fontSize: 10, color: C.faint }}>
-                      {cs ? [r.place || "장소 미정", r.session && `${r.session}회기`, r.remote && "비대면"].filter(Boolean).join(" · ")
-                        : ev ? (r.pName === "센터 일정" ? "센터 일정" : shortName(r.pName) + " 일정") + (r.place ? " · " + r.place : "")
+                      {ev ? (r.pName === "센터 일정" ? "센터 일정" : shortName(r.pName) + " 일정") + (r.place ? " · " + r.place : "")
                         : shortName(r.pName) + " · " + r.sName}
                     </span>
                   </span>
@@ -1785,7 +1768,7 @@ function HomeView({ data, rows, events, onDone, onEditTodo, onOpenSub, onOpenPro
    메인
 ------------------------------------------------------------------- */
 export default function WorkBoard() {
-  const [data, setDataRaw] = useState({ projects: [], memos: [], notes: [], dueOrder: [], topOrder: [], planHidden: [], events: [], clients: [], resv: [], resvTypes: [], contacts: [], dueManual: false, updatedAt: 0 });
+  const [data, setDataRaw] = useState({ projects: [], memos: [], notes: [], dueOrder: [], topOrder: [], planHidden: [], events: [], contacts: [], dueManual: false, updatedAt: 0 });
   const [loaded, setLoaded] = useState(false);
   const [needPw, setNeedPw] = useState(false);
   const keyRef = useRef(null);
@@ -1795,7 +1778,7 @@ export default function WorkBoard() {
   const [syncState, setSyncState] = useState("off");   // off | syncing | ok | error
   const [syncMsg, setSyncMsg] = useState("");
   const [lastBackup, setLastBackup] = useState(() => Number(localStorage.getItem(BACKUP_KEY) || 0));
-  const [tab, setTab] = useState(() => (["home", "projects", "plan", "counsel", "notes", "contacts"].includes(lastView().tab) ? lastView().tab : "home"));
+  const [tab, setTab] = useState(() => (["home", "projects", "plan", "notes", "contacts"].includes(lastView().tab) ? lastView().tab : "home"));
   const [openProject, setOpenProject] = useState(() => lastView().pid || null);
   const [openSub, setOpenSub] = useState(() => lastView().sid || null);
   const [showSettings, setShowSettings] = useState(false);
@@ -1811,7 +1794,6 @@ export default function WorkBoard() {
     const next = typeof arg === "function" ? arg(prev) : arg;
     return { ...next, updatedAt: Date.now() };
   });
-  const calendarConnection = useGoogleCalendar({ data, setData, active: loaded && !needPw, isReservationStored: (reservation) => !!storedData?.resv?.includes(reservation) });
   const centerConnection = useCenterCalendar({ data, setData, active: loaded && !needPw, isEventStored: (event) => !!storedData?.events?.includes(event) });
 
   /* 모르는 항목까지 그대로 살려 둡니다.
@@ -1820,13 +1802,12 @@ export default function WorkBoard() {
     ...p,
     projects: p.projects || [], memos: p.memos || [], notes: p.notes || [],
     dueOrder: p.dueOrder || [], topOrder: p.topOrder || [], planHidden: p.planHidden || [],
-    events: p.events || [], clients: p.clients || [], resv: p.resv || [],
-    resvTypes: p.resvTypes || [], contacts: p.contacts || [],
+    events: p.events || [], contacts: p.contacts || [],
     dueManual: !!p.dueManual, updatedAt: p.updatedAt || 0,
   });
 
   /* 상대 쪽에 아예 없는 항목은 내 것을 지키고, 비어 있다고 온 것만 받아들입니다 */
-  const KEEP = ["projects", "memos", "notes", "events", "clients", "resv", "resvTypes", "contacts"];
+  const KEEP = ["projects", "memos", "notes", "events", "contacts"];
   const guard = (incoming, mine) => {
     if (!mine) return incoming;
     const out = { ...incoming };
@@ -2033,42 +2014,6 @@ export default function WorkBoard() {
   const patchTodo = (pid, sid, tid, patch) => mapSub(pid, sid, (s) => ({ ...s, todos: s.todos.map((t) => (t.id === tid ? { ...t, ...patch } : t)) }));
 
   // 상담 탭과 캘린더 편집이 같은 검증·상태 변환을 사용합니다.
-  const saveCounselReservation = (patch) => {
-    const current = dataRef.current;
-    const previous = (current.resv || []).find((r) => r.id === patch.id);
-    if (previous?.googleWrite?.state === "sending") { flash("구글에 등록 중입니다. 완료 후 다시 확인해 주세요."); return false; }
-    if (externalReservation(previous)) {
-      if (["date", "start", "end", "place"].some((key) => Object.prototype.hasOwnProperty.call(patch, key) && patch[key] !== previous[key])) {
-        flash("구글에서 가져온 일정의 날짜·시간·장소는 구글 캘린더에서 수정해 주세요."); return false;
-      }
-      if (patch.clientId && !(current.clients || []).some((client) => client.id === patch.clientId)) { flash("연결할 내담자를 다시 선택해 주세요."); return false; }
-      const allowed = Object.fromEntries(["clientId", "type", "status", "done"].filter((key) => Object.prototype.hasOwnProperty.call(patch, key)).map((key) => [key, patch[key]]));
-      if (previous.externalCancelled && Object.prototype.hasOwnProperty.call(allowed, "status")) allowed.externalPreviousStatus = allowed.status;
-      setData((d) => ({ ...d, resv: d.resv.map((r) => r.id === previous.id ? mergeReservation(r, allowed) : r) }));
-      return true;
-    }
-    const next = mergeReservation(previous || { id: uid(), createdAt: Date.now() }, patch);
-    if (previous?.googleWrite?.state === "error" && (["date", "start", "end", "place"].some((key) => next[key] !== previous[key]) || reservationStatus(next) !== reservationStatus(previous))) {
-      flash("구글 등록 여부를 먼저 확인해야 합니다. 상단 권한 설정에서 대기 예약을 다시 전송해 주세요."); return false;
-    }
-    const error = reservationScheduleChanged(previous, next)
-      ? validateReservation(next, current.clients || [], current.resv || []) : "";
-    if (error) { flash(error); return false; }
-    const clean = { ...next, lockClient: undefined, kind: undefined };
-    const calendar = current.googleCalendar;
-    if (!previous && calendar?.enabled && calendar.writeEnabled && calendar.writeCalendarId === calendar.calendarId && reservationStatus(clean) === "scheduled") {
-      clean.googleWrite = { state: "pending", calendarId: calendar.calendarId };
-    }
-    if (clean.googleWrite?.state === "pending" && !["scheduled", "done"].includes(reservationStatus(clean))) delete clean.googleWrite;
-    setData((d) => ({ ...d, resv: previous
-      ? (d.resv || []).map((r) => r.id === clean.id ? clean : r)
-      : [...(d.resv || []), clean] }));
-    return true;
-  };
-  const deleteCounselReservation = (id) => {
-    if ((dataRef.current.resv || []).some((r) => r.id === id && ["sending", "error"].includes(r.googleWrite?.state))) { flash("구글 등록 여부를 먼저 확인해야 합니다. 상단 권한 설정에서 다시 전송해 주세요."); return false; }
-    setData((d) => ({ ...d, resv: (d.resv || []).filter((r) => r.id !== id) }));
-  };
 
   const addProject = (name) => setProjects((ps) => [...ps, { id: uid(), name, color: PALETTE[ps.length % PALETTE.length], subs: [], createdAt: Date.now() }]);
   const addSub = (pid, name) => mapProject(pid, (p) => ({
@@ -2224,7 +2169,7 @@ export default function WorkBoard() {
     : sub ? { title: sub.name, sup: project.name, back: () => setOpenSub(null), color: colorOf(project, projectIdx) }
     : project ? { title: project.name, sup: "사업", back: () => setOpenProject(null), color: colorOf(project, projectIdx) } : null;
 
-  const titleOf = { home: "메인보드", projects: "업무 관리", plan: "일정", counsel: "상담", notes: "메모함", contacts: "연락처" }[tab] || "메인보드";
+  const titleOf = { home: "메인보드", projects: "업무 관리", plan: "일정", notes: "메모함", contacts: "연락처" }[tab] || "메인보드";
 
   return (
     <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink }}>
@@ -2252,7 +2197,6 @@ export default function WorkBoard() {
       `}</style>
 
       <div style={{ maxWidth: 760, margin: "0 auto", paddingBottom: 100 }}>
-        <WorkboardPerformanceLink data={storedData} ready={loaded && !needPw && storageOK && Boolean(storedData)} />
         <div className="sticky top-0 z-30" style={{ background: C.bg, borderBottom: "1px solid " + C.rule }}>
           <div className="flex items-center justify-between" style={{ padding: "14px 18px 12px" }}>
             {header ? (
@@ -2273,7 +2217,7 @@ export default function WorkBoard() {
             )}
             <div className="flex items-center gap-2 shrink-0">
               <SyncBadge state={syncState} on={syncReady(sync)} onClick={() => setShowSettings(true)} />
-              <GoogleCalendarButton ui={COUNSEL_UI} connection={calendarConnection} centerConnection={centerConnection} />
+              <CenterCalendarButton ui={CAL_UI} connection={centerConnection} />
               <button onClick={() => setShowSettings(true)} className="wb-btn rounded-xl shrink-0"
                 style={{ background: C.surface, border: "1px solid " + C.rule, padding: 9, cursor: "pointer", color: C.muted }}>
                 <Settings2 size={17} strokeWidth={2.1} />
@@ -2455,10 +2399,7 @@ export default function WorkBoard() {
 
           {tab === "plan" && (
             <><PlanView data={data} rows={planRowsAll} events={data.events || []} onOpenSub={openSubPage}
-              onGoCounsel={() => setTab("counsel")}
               onOpenProject={(pid) => { setTab("projects"); setOpenProject(pid); setOpenSub(null); }}
-              onSaveResv={saveCounselReservation}
-              onDeleteResv={deleteCounselReservation}
               hidden={data.planHidden || []}
               onToggleHidden={(pid) => setData((d) => {
                 const h = d.planHidden || [];
@@ -2505,37 +2446,6 @@ export default function WorkBoard() {
               }} /></>
           )}
 
-          {tab === "counsel" && (
-            <><div className="flex justify-end gap-2 flex-wrap mb-3">
-              <a href={PERFORMANCE_HOME} target="_blank" rel="noopener noreferrer"
-                className="wb-btn inline-flex items-center gap-2 rounded-xl"
-                style={{ padding: "10px 14px", background: C.navy, color: "white", fontSize: 13, fontWeight: 700, textDecoration: "none" }}>
-                <ListChecks size={16} />상담 실적 관리 ↗
-              </a>
-              <a href="./adhd.html" target="_blank" rel="noopener noreferrer"
-                className="wb-btn inline-flex items-center gap-2 rounded-xl"
-                style={{ padding: "10px 14px", background: C.navySoft, color: C.navy, fontSize: 13, fontWeight: 700, textDecoration: "none" }}>
-                <ListChecks size={16} />성인 ADHD 자가 평가 ↗
-              </a>
-            </div><CounselBoard data={data} ui={COUNSEL_UI}
-              onSaveClient={(v) => setData((d) => {
-                const list = d.clients || [];
-                if (v.id && list.some((c) => c.id === v.id)) return { ...d, clients: list.map((c) => (c.id === v.id ? { ...c, ...v, updatedAt: Date.now() } : c)) };
-                return { ...d, clients: [...list, { ...v, id: v.id || uid(), createdAt: Date.now(), updatedAt: Date.now() }] };
-              })}
-              onDeleteClient={(id) => { if ((dataRef.current.resv || []).some((r) => r.clientId === id && ["sending", "error"].includes(r.googleWrite?.state))) { flash("구글 등록 여부를 먼저 확인해야 합니다. 상단 권한 설정에서 다시 전송해 주세요."); return false; } setData((d) => ({ ...d,
-                clients: (d.clients || []).filter((c) => c.id !== id),
-                resv: (d.resv || []).filter((r) => r.clientId !== id || externalReservation(r)).map((r) => r.clientId === id ? { ...r, clientId: "" } : r) })); }}
-              onSaveResv={saveCounselReservation}
-              onDeleteResv={deleteCounselReservation}
-              onAddType={(t) => setData((d) => {
-                const list = d.resvTypes && d.resvTypes.length ? d.resvTypes : DEFAULT_TYPES;
-                return list.includes(t) ? d : { ...d, resvTypes: [...list, t] };
-              })}
-              onSaveLog={(rid, log) => setData((d) => ({ ...d,
-                resv: (d.resv || []).map((r) => (r.id === rid ? { ...r, log } : r)) }))} /></>
-          )}
-
           {tab === "contacts" && (
             <ContactsView data={data}
               onSave={(v) => setData((d) => {
@@ -2561,7 +2471,6 @@ export default function WorkBoard() {
           {[{ k: "home", t: "메인", i: LayoutGrid, badge: 0 },
             { k: "projects", t: "업무", i: FolderClosed, badge: 0 },
             { k: "plan", t: "일정", i: CalendarDays, badge: 0 },
-            { k: "counsel", t: "상담", i: Users, badge: 0 },
             { k: "notes", t: "메모함", i: StickyNote, badge: 0 },
             { k: "contacts", t: "연락처", i: Phone, badge: 0 }].map((x) => {
             const on = tab === x.k;
@@ -2905,7 +2814,6 @@ function ContactsView({ data, onSave, onDelete }) {
    상담 — 내담자 · 예약 · 회기 · 상담일지
 ------------------------------------------------------------------- */
 const ORG = "춘천시청소년상담복지센터";
-const DEFAULT_TYPES = ["개인상담", "마음결", "수강명령"];
 
 /* 구글 드라이브 주소에서 파일 id 를 꺼냅니다 */
 const driveId = (url) => {
@@ -2926,109 +2834,6 @@ const ageOf = (birth) => {
   return a + "세";
 };
 
-/* ── 상담일지 ── */
-function LogSheet({ resv, client, session, onSave, onClose }) {
-  const dismiss = useDismiss(onClose);
-  const display = counselingPresentation(resv, client);
-  const [text, setText] = useState((resv.log && resv.log.text) || "");
-  const [files, setFiles] = useState((resv.log && resv.log.files) || []);
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [openId, setOpenId] = useState(null);
-  const inp = { padding: "8px 10px", fontSize: 13, border: "1px solid " + C.rule, background: C.surface,
-    outline: "none", color: C.ink, borderRadius: 8, fontFamily: FONT, minWidth: 0 };
-
-  const add = () => {
-    const u = url.trim();
-    if (!u) return;
-    setFiles([...files, { id: uid(), name: name.trim() || (driveId(u) ? "첨부파일" : u), url: u }]);
-    setName(""); setUrl("");
-  };
-
-  return (
-    <div className="fixed inset-0 flex items-end sm:items-center justify-center wb-fade"
-      style={{ background: "rgba(26,33,30,0.4)", zIndex: 60 }} {...dismiss}>
-      <div className="w-full rounded-t-3xl sm:rounded-3xl wb-sheet"
-        style={{ maxWidth: 560, background: C.bg, border: "1px solid " + C.rule, maxHeight: "90vh", overflowY: "auto", overscrollBehavior: "contain" }}>
-        <div className="flex items-center justify-between" style={{ padding: "14px 16px 8px" }}>
-          <div>
-            <Label>상담일지</Label>
-            <div style={{ fontSize: 15, fontWeight: 750, marginTop: 3 }}>
-              {session && session !== "—" ? `${session}회기 · ` : ""}{display.name || display.title}
-            </div>
-            <div style={{ fontSize: 11.5, color: C.faint, marginTop: 2 }}>
-              {fmtDateK(resv.date)} {resv.start}{resv.end ? "–" + resv.end : ""}
-              {[display.place, display.remote && "비대면", resv.type !== "개인상담" && resv.type].filter(Boolean).map((part) => ` · ${part}`).join("")}
-            </div>
-          </div>
-          <button onClick={onClose} className="wb-btn" style={{ background: "none", border: "none", color: C.muted, cursor: "pointer" }}>
-            <X size={19} />
-          </button>
-        </div>
-
-        <div style={{ padding: "0 16px 16px" }}>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={9}
-            placeholder="상담 내용을 적어 주세요"
-            style={{ ...inp, width: "100%", fontSize: 13.5, lineHeight: 1.7, resize: "vertical" }} />
-
-          <div style={{ marginTop: 14 }}>
-            <Label>첨부파일</Label>
-            <div style={{ fontSize: 11, color: C.faint, margin: "4px 0 8px", lineHeight: 1.6 }}>
-              구글 드라이브에 올린 뒤 <b style={{ color: C.muted }}>공유 링크</b>를 붙여 넣으세요.
-              드라이브에서 <b style={{ color: C.muted }}>링크가 있는 모든 사용자</b>로 열어 두어야 미리보기가 됩니다.
-            </div>
-
-            {files.map((f) => (
-              <div key={f.id} className="rounded-lg" style={{ background: C.surface, border: "1px solid " + C.rule, marginBottom: 6 }}>
-                <div className="flex items-center gap-2" style={{ padding: "8px 10px" }}>
-                  <Paperclip size={14} color={C.muted} strokeWidth={2.2} className="shrink-0" />
-                  <span className="flex-1 min-w-0 truncate" style={{ fontSize: 12.5, fontWeight: 650 }}>{f.name}</span>
-                  {driveId(f.url) && (
-                    <button onClick={() => setOpenId(openId === f.id ? null : f.id)} className="wb-btn rounded"
-                      style={{ background: "#F1F3F0", border: "none", color: C.muted, fontSize: 11,
-                        fontWeight: 700, padding: "3px 8px", cursor: "pointer" }}>
-                      {openId === f.id ? "닫기" : "미리보기"}
-                    </button>
-                  )}
-                  <a href={driveDownload(f.url)} target="_blank" rel="noreferrer noopener"
-                    className="wb-btn rounded shrink-0" style={{ background: "#F1F3F0", color: C.muted,
-                      fontSize: 11, fontWeight: 700, padding: "3px 8px", textDecoration: "none" }}>
-                    내려받기
-                  </a>
-                  <button onClick={() => setFiles(files.filter((x) => x.id !== f.id))} className="wb-btn shrink-0"
-                    style={{ background: "none", border: "none", color: "#C6CCC5", cursor: "pointer", padding: "0 2px" }}>
-                    <X size={13} strokeWidth={2.4} />
-                  </button>
-                </div>
-                {openId === f.id && drivePreview(f.url) && (
-                  <iframe src={drivePreview(f.url)} title={f.name}
-                    style={{ width: "100%", height: 380, border: "none", borderTop: "1px solid " + C.rule }} />
-                )}
-              </div>
-            ))}
-
-            <div className="flex items-center gap-2 mt-2">
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="파일 이름"
-                style={{ ...inp, width: 108 }} />
-              <input value={url} onChange={(e) => setUrl(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && add()}
-                placeholder="드라이브 링크 붙여넣기" style={{ ...inp, flex: 1 }} />
-              <Btn size="sm" kind="solid" icon={Plus} onClick={add}>추가</Btn>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 mt-5">
-            <Btn size="sm" onClick={onClose} full={false}>취소</Btn>
-            <div style={{ marginLeft: "auto" }}>
-              <Btn size="sm" kind="solid" icon={Check}
-                onClick={() => onSave({ text: text.trim(), files })}>저장</Btn>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------
    일정 — 월 · 주 · 일 보기, 끌어서 시간 맞추기
@@ -3036,11 +2841,8 @@ function LogSheet({ resv, client, session, onSave, onClose }) {
 const HOUR_H = 46;          /* 한 시간의 높이(px) */
 const DAY_FROM = 7, DAY_TO = 21;
 const CENTER = "__center__";
-const COUNSEL = "__counsel__";
 const CENTER_COLOR = "#52616F";   /* 회청색 — 기존 사업 색과 구분 */
 const CENTER_SOFT = "#EDF1F4";
-const COUNSEL_COLOR = "#7C4D9E";  /* 보라색 — 센터·기존 사업 색과 구분 */
-const COUNSEL_SOFT = "#F1EAF7";
 const EDU = "__edu__";
 const EDU_COLOR = "#8E2F52";      /* 보수교육 — 자주빛 */
 
@@ -3079,7 +2881,7 @@ function AllDayBars({ layout, onOpen, rowOffset = 0 }) {
   ));
 }
 
-function PlanSheet({ init, projects, clients = [], reservations = [], onSave, onDelete, onClose, onGoLink }) {
+function PlanSheet({ init, projects, onSave, onDelete, onClose, onGoLink }) {
   const dismiss = useDismiss(onClose);
   const [kind, setKind] = useState(init.kind || "event");
   const [title, setTitle] = useState(init.title || "");
@@ -3104,13 +2906,9 @@ function PlanSheet({ init, projects, clients = [], reservations = [], onSave, on
 
   const save = () => {
     const t = title.trim();
-    if (!t && kind !== "counsel") { onClose(); return; }
+    if (!t) { onClose(); return; }
     if (!date || (kind === "event" && multiDay && lastDate < date)) { setError("종료일은 시작일 이후로 선택해 주세요."); return; }
     if (!noTime && (!start || !end || ((kind !== "event" || !multiDay || lastDate === date) && end <= start))) { setError("종료 시간을 시작 시간보다 늦게 설정해 주세요."); return; }
-    if (kind === "counsel") {
-      onSave({ id: init.id, kind: "counsel", date, start: noTime ? "" : start, end: noTime ? "" : end });
-      return;
-    }
     onSave({
       id: init.id, kind, title: t, date,
       start: noTime ? "" : start, end: noTime ? "" : end,
@@ -3136,15 +2934,9 @@ function PlanSheet({ init, projects, clients = [], reservations = [], onSave, on
         </div>
 
         <div style={{ padding: "0 16px 16px" }}>
-          {kind === "counsel" ? (
-            <CounselScheduleCard ui={{ C, FONT }} clients={clients} reservations={reservations}
-              reservation={{ ...(reservations.find((r) => r.id === init.id) || {}), title, date,
-                start: noTime ? "" : start, end: noTime ? "" : end }} />
-          ) : (
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목 추가" autoFocus
             className="w-full" style={{ fontSize: 17, fontWeight: 700, color: C.ink, background: "transparent",
               border: "none", borderBottom: "2px solid " + C.navy, outline: "none", padding: "6px 2px", marginBottom: 10 }} />
-          )}
 
 
           <SheetRow icon={Clock}>
@@ -3166,7 +2958,6 @@ function PlanSheet({ init, projects, clients = [], reservations = [], onSave, on
             </>}
           </SheetRow>
 
-          {kind !== "counsel" && (
           <SheetRow icon={FolderClosed}>
             {init.centerSync ? <div style={{ fontSize: 12, color: CENTER_COLOR, fontWeight: 700 }}>센터 일정 · 구글 캘린더 연동</div> : <>
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -3217,13 +3008,6 @@ function PlanSheet({ init, projects, clients = [], reservations = [], onSave, on
             )}
             </>}
           </SheetRow>
-          )}
-
-          {kind === "counsel" && init.memo && (
-            <SheetRow icon={AlignLeft}>
-              <div style={{ fontSize: 13, lineHeight: 1.6, color: C.ink, whiteSpace: "pre-wrap" }}>{init.memo}</div>
-            </SheetRow>
-          )}
 
           {kind === "event" && (
             <>
@@ -3242,12 +3026,11 @@ function PlanSheet({ init, projects, clients = [], reservations = [], onSave, on
 
           {init.id && onGoLink && (init.kind !== "event" || init.pid) && (
             <button onClick={() => onGoLink(init)} className="wb-btn w-full flex items-center gap-2 rounded-lg mt-3"
-              style={{ background: init.hl || (init.kind === "counsel" ? COUNSEL_SOFT : C.navySoft),
+              style={{ background: init.hl || C.navySoft,
                 border: "1px solid " + C.rule, borderLeft: "4px solid " + (init.color || C.navy),
                 padding: "9px 11px", cursor: "pointer" }}>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: C.ink }}>
-                {init.kind === "counsel" ? "상담에서 열기"
-                  : init.kind === "event" ? "사업에서 열기"
+                {init.kind === "event" ? "사업에서 열기"
                   : (init.sName || "세부사업")}
               </span>
               <span style={{ fontSize: 11, color: C.muted, marginLeft: "auto" }}>열기</span>
@@ -3270,7 +3053,7 @@ function PlanSheet({ init, projects, clients = [], reservations = [], onSave, on
   );
 }
 
-function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, hidden, onToggleHidden, onSaveEvent, onDeleteEvent, onSetTodoTime, onDeleteTodo, onSaveResv, onDeleteResv }) {
+function PlanView({ data, rows, events, onOpenSub, onOpenProject, hidden, onToggleHidden, onSaveEvent, onDeleteEvent, onSetTodoTime, onDeleteTodo }) {
   const [tick, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(iv); }, []);
   const nowM = nowMin();
@@ -3304,17 +3087,8 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
       pid: e.pid || "", sid: "", place: e.place, memo: e.memo, done: !!e.done,
       color: colorFor(e.pid || ""), hl: e.pid ? "" : CENTER_SOFT,
     })),
-    ...(data.resv || []).filter((r) => !["cancelled", "noshow"].includes(reservationStatus(r))).map((r) => {
-      const c = (data.clients || []).find((x) => x.id === r.clientId);
-      const display = counselingPresentation(r, c);
-      return { id: r.id, kind: "counsel", title: display.title, remote: display.remote, session: c ? sessionNumber(r, data.resv) : null,
-        date: r.date, start: r.start || "", end: r.end || "", pid: "", sid: "",
-        readOnly: externalReservation(r), endDate: r.endDate, allDay: r.allDay,
-        place: display.place, memo: r.memo, clientId: r.clientId, rtype: r.type, done: reservationStatus(r) === "done",
-        color: COUNSEL_COLOR, hl: COUNSEL_SOFT };
-    }),
   // 기존 보수교육 일정은 데이터를 유지하고 센터 일정 필터로 함께 표시합니다.
-  ].filter((x) => x.date && !hidden.includes(x.kind === "counsel" ? COUNSEL : x.pid === EDU ? CENTER : (x.pid || CENTER)));
+  ].filter((x) => x.date && !hidden.includes(x.pid === EDU ? CENTER : (x.pid || CENTER)));
 
   const onDay = (iso) => calendarEventsOnDay(all, iso);
   const timed = (iso) => onDay(iso).filter((x) => x.start).sort((a, b) => a.start.localeCompare(b.start));
@@ -3329,20 +3103,17 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
   const moveTo = (x, date, start, end) => {
     if (x.readOnly || x.noDrag || isAllDaySpan(x)) return;
     if (x.kind === "todo") onSetTodoTime(x.pid, x.sid, x.id, { due: date, dueTime: start, dueEnd: end });
-    else if (x.kind === "counsel") onSaveResv({ id: x.id, date, start, end });
     else onSaveEvent({ id: x.id, date, start, end, allDay: !start, endDate: start ? date : shiftISO(date, 1) });
   };
 
   const onToggleDone = (x) => {
     if (x.kind === "todo") onSetTodoTime(x.pid, x.sid, x.id, { done: !x.done });
-    else if (x.kind === "counsel") onSaveResv({ id: x.id, done: !x.done });
     else onSaveEvent({ id: x.id, done: !x.done });
   };
 
   const applyTime = (x, start, end) => {
     if (x.readOnly || x.noDrag) return;
     if (x.kind === "todo") onSetTodoTime(x.pid, x.sid, x.id, { dueTime: start, dueEnd: end });
-    else if (x.kind === "counsel") onSaveResv({ id: x.id, start, end });
     else onSaveEvent({ id: x.id, start, end });
   };
 
@@ -3439,8 +3210,7 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
   };
 
   const goLink = (x) => {
-    if (x.kind === "counsel") onGoCounsel && onGoCounsel();
-    else if (x.kind === "event") { if (x.pid) onOpenProject && onOpenProject(x.pid); }
+    if (x.kind === "event") { if (x.pid) onOpenProject && onOpenProject(x.pid); }
     else onOpenSub(x.pid, x.sid);
   };
 
@@ -3488,10 +3258,10 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
                 title="해당 화면으로 이동"
                 className="wb-btn shrink-0 rounded" style={{ fontSize: 8.5, fontWeight: 800, padding: "2px 5px",
                   border: "none", cursor: "pointer",
-                  background: x.pid === EDU ? "rgba(142,47,82,0.12)" : x.kind === "counsel" ? COUNSEL_SOFT
+                  background: x.pid === EDU ? "rgba(142,47,82,0.12)"
                     : x.kind === "event" && !x.pid ? CENTER_SOFT : x.kind === "event" ? "rgba(30,108,134,0.12)" : "rgba(26,33,30,0.07)",
-                  color: x.pid === EDU ? EDU_COLOR : x.kind === "counsel" ? COUNSEL_COLOR : x.kind === "event" && !x.pid ? CENTER_COLOR : C.muted }}>
-                {x.pid === EDU ? "교육" : x.kind === "event" ? "일정" : x.kind === "counsel" ? "상담" : "업무"}
+                  color: x.pid === EDU ? EDU_COLOR : x.kind === "event" && !x.pid ? CENTER_COLOR : C.muted }}>
+                {x.pid === EDU ? "교육" : x.kind === "event" ? "일정" : "업무"}
               </button>
             )}
             <span title={[x.title, x.place, x.remote && "비대면"].filter(Boolean).join(" · ")}
@@ -3500,7 +3270,7 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
                 color: x.done ? C.faint : C.ink, textDecoration: x.done ? "line-through" : "none" }}>
               {x.title}{compact && x.place ? ` · ${x.place}` : ""}{compact && x.remote ? " · 비대면" : ""}
             </span>
-            {!compact && x.kind === "counsel" && x.remote && <span className="shrink-0" style={{ fontSize: 9, color: COUNSEL_COLOR, fontWeight: 650 }}>
+            {false && <span className="shrink-0" style={{ fontSize: 9 }}>
               비대면
             </span>}
           </div>
@@ -3639,7 +3409,7 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
       <Card style={{ padding: "10px 12px" }}>
         <Label>표시할 일정</Label>
         <div className="flex items-center gap-1.5 flex-wrap mt-2">
-          {[{ id: CENTER, name: "센터 일정", color: CENTER_COLOR }, { id: COUNSEL, name: "상담", color: COUNSEL_COLOR }, ...data.projects.map((p, i) => ({ id: p.id, name: p.name, color: colorOf(p, i) }))]
+          {[{ id: CENTER, name: "센터 일정", color: CENTER_COLOR }, ...data.projects.map((p, i) => ({ id: p.id, name: p.name, color: colorOf(p, i) }))]
             .map((o) => {
               const off = hidden.includes(o.id);
               return (
@@ -3765,7 +3535,7 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
                   style={{ background: x.hl || "#F4F6F3", borderLeft: "3px solid " + x.color,
                     padding: "5px 8px", marginBottom: 4, cursor: "grab" }}>
                   <span className="flex-1 min-w-0 truncate" style={{ fontSize: 12.5 }}>{x.title}</span>
-                  <span className="shrink-0" style={{ fontSize: 9.5, color: C.faint }}>{x.kind === "counsel" ? "상담" : nameFor(x.pid)}</span>
+                  <span className="shrink-0" style={{ fontSize: 9.5, color: C.faint }}>{nameFor(x.pid)}</span>
                 </div>
               ))}
             </Card>
@@ -3796,19 +3566,17 @@ function PlanView({ data, rows, events, onOpenSub, onOpenProject, onGoCounsel, h
         </>
       )}
 
-      {sheet && (sheet.readOnly
-        ? (data.resv || []).some((r) => r.id === sheet.id) && <GoogleReservationEditor ui={COUNSEL_UI} reservation={(data.resv || []).find((r) => r.id === sheet.id)} clients={data.clients || []} reservations={data.resv || []} types={data.resvTypes?.length ? data.resvTypes : DEFAULT_TYPES} onSave={onSaveResv} onClose={() => setSheet(null)} />
-        : <PlanSheet init={sheet} projects={data.projects} clients={data.clients || []} reservations={data.resv || []}
+      {sheet && (
+        <PlanSheet init={sheet} projects={data.projects}
           onClose={() => setSheet(null)}
           onGoLink={(x) => { setSheet(null); goLink(x); }}
           onDelete={sheet.id
             ? () => {
                 if (sheet.kind === "event") { if (onDeleteEvent(sheet.id, sheet.centerSync?.etag) === false) return; }
-                else if (sheet.kind === "counsel") { if (onDeleteResv(sheet.id) === false) return; }
                 else onDeleteTodo(sheet.pid, sheet.sid, sheet.id);
                 setSheet(null);
               } : null}
-          onSave={(v) => { if (v.kind === "counsel" && onSaveResv(v) === false) return; if (v.kind !== "counsel" && onSaveEvent(v) === false) return; setSheet(null); }} />
+          onSave={(v) => { if (onSaveEvent(v) === false) return; setSheet(null); }} />
       )}
     </div>
   );
@@ -5640,5 +5408,5 @@ function Settings({ data, onClose, flash, sync, syncState, syncMsg, lastBackup, 
    부트스트랩
 ------------------------------------------------------------------- */
 import { createRoot } from "react-dom/client";
-const COUNSEL_UI = { C, FONT, Card, Label, Btn, DeleteBtn, TimePick, useDismiss, fmtPhone, fmtDateK, todayISO, uid, LogSheet, DEFAULT_TYPES };
+const CAL_UI = { C, FONT, Card, Label, Btn, DeleteBtn, TimePick, useDismiss, fmtDateK, todayISO, uid };
 createRoot(document.getElementById("root")).render(<WorkBoard />);
