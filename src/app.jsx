@@ -240,7 +240,7 @@ async function gPut(cfg, data) {
    ============================================================ */
 async function sGet(cfg) {
   const r = await fetch(cleanUrl(cfg.url) + "/rest/v1/boards?id=eq." + encodeURIComponent(cfg.code) + "&select=data", {
-    headers: { apikey: cfg.key, Authorization: "Bearer " + cfg.key },
+    headers: { apikey: cfg.key, Authorization: "Bearer " + cfg.key, "x-board-id": cfg.code },
   });
   if (!r.ok) throw new Error("불러오기 실패 (" + r.status + ")");
   const j = await r.json();
@@ -251,6 +251,8 @@ async function sPut(cfg, data) {
     method: "POST",
     headers: {
       apikey: cfg.key, Authorization: "Bearer " + cfg.key,
+      /* 보드 이름을 모르면 Supabase 가 어떤 행도 내주지 않습니다 */
+      "x-board-id": cfg.code,
       "Content-Type": "application/json",
       Prefer: "resolution=merge-duplicates,return=minimal",
     },
